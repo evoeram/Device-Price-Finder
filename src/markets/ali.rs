@@ -15,7 +15,7 @@ pub async fn search(client: &Client, query: &str, _cfg: &SearchConfig) -> Result
             if (/captcha|проверка|robot|security/i.test(t)) {
                 return { captcha: true };
             }
-            for (let i = 0; i < 6 && document.querySelectorAll('a[href*="/item/"]').length === 0; i++) {
+            for (let i = 0; i < 8 && document.querySelectorAll('a[href*="/item/"]').length === 0; i++) {
                 await new Promise(r => setTimeout(r, 200));
             }
             for (const y of [0, 800, 1600, 2400]) {
@@ -49,9 +49,18 @@ pub async fn search(client: &Client, query: &str, _cfg: &SearchConfig) -> Result
                 }
                 return false;
             };
+            const links = Array.from(document.querySelectorAll('a[href*="/item/"]'));
+            if (links.length === 0) {
+                return {
+                    items: [],
+                    debugTitle: document.title,
+                    debugUrl: location.href,
+                    debugLen: (document.body?.innerText || '').length,
+                    debugText: (document.body?.innerText || '').slice(0, 300)
+                };
+            }
             const seen = new Set();
             const items = [];
-            const links = Array.from(document.querySelectorAll('a[href*="/item/"]'));
             for (const a of links) {
                 const href = (a.getAttribute('href') || '').split('?')[0];
                 if (!href || seen.has(href)) continue;
@@ -104,9 +113,12 @@ pub async fn search(client: &Client, query: &str, _cfg: &SearchConfig) -> Result
 
         let dom_val = browser::navigate_and_eval(client, "aliexpress.ru", &search_url, js_dom).await?;
         if dom_val.get("captcha").and_then(|v| v.as_bool()) == Some(true) {
+            crate::dlog!("ALI", "DOM: капча/антибот на {search_url}");
             bail!("нужно пройти капчу в окне браузера на AliExpress");
         }
-        return Ok(parse_ali_dom(&dom_val));
+        let parsed = parse_ali_dom(&dom_val);
+        crate::dlog!("ALI", "DOM: parsed={} из {}", parsed.len(), crate::browser::summarize(&dom_val));
+        return Ok(parsed);
     }
 
     let url = format!(
@@ -127,6 +139,7 @@ pub async fn search(client: &Client, query: &str, _cfg: &SearchConfig) -> Result
 
     let resp = req.send().await.context("AliExpress: сетевая ошибка")?;
     let status = resp.status();
+    crate::dlog!("ALI", "API (без браузера): статус {status}");
     if status.as_u16() == 403 || status.as_u16() == 429 {
         bail!("антибот ({status}) — нажмите «🌐 Открыть браузер для проверок»");
     }

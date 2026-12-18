@@ -74,6 +74,7 @@ pub async fn search(client: &Client, query: &str, cfg: &SearchConfig) -> Result<
         }}
         const cards = Array.from(document.querySelectorAll('[data-marker="item"]'));
         if (cards.length === 0) {{
+            const txt = (document.body?.innerText || '');
             const noRes = /ничего не найдено|по вашему запросу ничего/i.test(txt);
             return {{ items: [], noResults: noRes, debugTitle: document.title, debugCards: 0 }};
         }}

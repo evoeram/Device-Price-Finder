@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod browser;
+mod debuglog;
 mod filter;
 mod geo;
 mod markets;
@@ -224,6 +225,7 @@ impl AppState {
         self.offers.clear();
         self.warnings.clear();
         self.status_line = format!("Запуск фонового движка для «{query}»...");
+        crate::dlog!("SEARCH", "старт: query='{query}', mp={:?}, wb_dest={}", cfg.marketplaces, cfg.location.wb_dest);
 
         let client = self.client.clone();
         let inbox = self.inbox.clone();
@@ -250,11 +252,14 @@ impl AppState {
                 })
                 .await;
             push_prog(0.75, "Фильтрация и сортировка предложений...".to_string());
+            crate::dlog!("SEARCH", "raw_offers={}, warnings={:?}", raw_offers.len(), warnings);
             let filtered = filter::filter_and_sort(&query, None, None, raw_offers, &cfg);
+            crate::dlog!("SEARCH", "после фильтра: {}", filtered.len());
             push_prog(0.84, "Проверка цен и наличия топ-карточек...".to_string());
             let verified = verify::verify_top_offers(&client, &query, None, filtered, &cfg, 3).await;
             push_prog(0.95, "Завершение и выгрузка фонового движка...".to_string());
             let final_offers = filter::annotate_and_filter_deals(verified, None, &cfg);
+            crate::dlog!("SEARCH", "итог: {} предложений", final_offers.len());
             let has_captcha = warnings.iter().any(|w| {
                 let lw = w.to_lowercase();
                 lw.contains("капч") || lw.contains("проверку") || lw.contains("captcha")
@@ -386,6 +391,7 @@ impl AppState {
                     self.offers = offers;
                     self.warnings = warnings;
                     self.status_line = format!("Поиск «{query}» завершён: найдено предложений — {count}");
+                    crate::dlog!("SEARCH", "завершён: '{query}', итого {count}, warnings: {:?}", self.warnings);
                 }
                 WorkerMsg::Finished(text) => {
                     self.is_scanning = false;
@@ -679,11 +685,20 @@ impl eframe::App for AppState {
                 );
             }
 
-            if !self.warnings.is_empty() {
-                for w in &self.warnings {
-                    ui.label(egui::RichText::new(format!("⚠ {w}")).color(egui::Color32::from_rgb(251, 191, 36)).small());
+            ui.horizontal(|ui| {
+                if !self.warnings.is_empty() {
+                    for w in &self.warnings {
+                        ui.label(egui::RichText::new(format!("⚠ {w}")).color(egui::Color32::from_rgb(251, 191, 36)).small());
+                    }
                 }
-            }
+                if let Some(p) = debuglog::path() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Лог").on_hover_text(format!("Открыть лог отладки:\n{}", p.display())).clicked() {
+                            let _ = open::that(p.clone());
+                        }
+                    });
+                }
+            });
 
             ui.separator();
 
@@ -1252,6 +1267,7 @@ fn run_diag(query: &str, geo_q: &str) -> anyhow::Result<()> {
 }
 
 fn main() -> eframe::Result<()> {
+    debuglog::init();
     let args: Vec<String> = std::env::args().collect();
     if let Some(pos) = args.iter().position(|a| a == "--diag") {
         let q = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("KZ EDC PRO");

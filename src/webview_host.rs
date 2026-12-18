@@ -75,6 +75,7 @@ pub fn ensure_started() {
 
         if hwnd.0.is_null() {
             RUNNING.store(false, Ordering::SeqCst);
+            crate::dlog!("WV2", "ошибка: не удалось создать окно хоста");
             return;
         }
         HOST_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
@@ -82,6 +83,7 @@ pub fn ensure_started() {
         let local_app = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
         let data_dir: PathBuf = PathBuf::from(local_app).join("device-price-finder-wv2");
         let _ = std::fs::create_dir_all(&data_dir);
+        crate::dlog!("WV2", "хост запущен, данные: {}", data_dir.display());
         let data_hstr = HSTRING::from(data_dir.to_string_lossy().as_ref());
 
         let env_handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
@@ -144,7 +146,7 @@ pub fn ensure_started() {
                     env_handler.as_raw(),
                 );
                 if hr.is_err() {
-                    eprintln!("[WV2] CreateCoreWebView2EnvironmentWithOptions hr: {hr:?}");
+                    crate::dlog!("WV2", "CreateCoreWebView2EnvironmentWithOptions hr: {hr:?}");
                 }
             }
         }

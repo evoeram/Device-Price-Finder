@@ -45,9 +45,15 @@ pub async fn search(client: &Client, query: &str, cfg: &SearchConfig) -> Result<
                     }
                 }
             }
+            crate::dlog!("WB", "API через домен: priceJson={}, popJson={}, merged={}",
+                val.get("priceJson").map(|v| !v.is_null()).unwrap_or(false),
+                val.get("popJson").map(|v| !v.is_null()).unwrap_or(false),
+                merged.len());
             if !merged.is_empty() {
                 return Ok(merged);
             }
+        } else {
+            crate::dlog!("WB", "API через домен недоступен (нет вкладки WB или ошибка CDP)");
         }
 
         let search_url = format!(
@@ -57,6 +63,13 @@ pub async fn search(client: &Client, query: &str, cfg: &SearchConfig) -> Result<
         let js_dom_body = r#"(async () => {
             const txt = document.body ? document.body.innerText : '';
             if (/почти готово|captcha|доступ ограничен/i.test(document.title + ' ' + txt.slice(0, 400))) {
+                return { captcha: true };
+            }
+            const head0 = (document.documentElement?.innerHTML || '').slice(0, 4000);
+            if (/__wbaas|challenges\/antibot|wbaas\/challenges/i.test(head0) || document.title === '...') {
+                return { captcha: true };
+            }
+            if (!txt && document.querySelectorAll('a[href*="/detail.aspx"]').length === 0) {
                 return { captcha: true };
             }
             window.scrollTo(0, 1200);
@@ -143,12 +156,17 @@ pub async fn search(client: &Client, query: &str, cfg: &SearchConfig) -> Result<
             return { items, debugTitle: document.title, debugLen: (document.body?.innerText || '').length, debugLinks: links.length };
         })()"#;
 
-        let js_dom = format!("const wbDest = {};\n{}", cfg.location.wb_dest, js_dom_body);
+        let js_dom = format!(
+            "(() => {{ const wbDest = {};\n return {} }})()",
+            cfg.location.wb_dest, js_dom_body
+        );
         let dom_val = browser::navigate_and_eval(client, "wildberries.ru", &search_url, &js_dom).await?;
         if dom_val.get("captcha").and_then(|v| v.as_bool()) == Some(true) {
+            crate::dlog!("WB", "DOM: обнаружена капча/антибот на {search_url}");
             bail!("нужно пройти проверку в окне браузера на Wildberries");
         }
         let parsed = parse_wb_dom(&dom_val);
+        crate::dlog!("WB", "DOM: parsed={} из {}", parsed.len(), crate::browser::summarize(&dom_val));
         if parsed.is_empty() {
             let dt = dom_val.get("debugTitle").and_then(|v| v.as_str()).unwrap_or("");
             let dl = dom_val.get("debugLen").and_then(|v| v.as_u64()).unwrap_or(0);
